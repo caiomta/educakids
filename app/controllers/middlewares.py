@@ -17,13 +17,20 @@ from .blueprints import api, views
 def api_before_request():
     """
     Middleware to validate the session for API requests. It checks if the user is authenticated
-    before allowing access to any API endpoints except for login, register, and auth status endpoints.
+    before allowing access to any API endpoints except for login, register, auth status, and API
+    documentation endpoints (OpenAPI spec and Swagger UI).
 
     :return: None
     :raises UnauthorizedException: If the session is invalid or the user is not authenticated.
     """
 
-    if request.endpoint in ["api.login", "api.register", "api.auth_status"]:
+    if request.endpoint in [
+        "api.login",
+        "api.register",
+        "api.get_auth_status",
+        "api.openapi_spec",
+        "api.swagger_ui",
+    ]:
         return
 
     session_service.validate_session()

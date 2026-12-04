@@ -1,1 +1,1 @@
-from . import auth_controller, user_controller
+from . import auth_controller, docs_controller, user_controller

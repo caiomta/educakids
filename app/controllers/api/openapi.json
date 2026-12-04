@@ -1,0 +1,787 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "EducaKids API",
+    "version": "1.0.0",
+    "description": "API REST da plataforma educacional infantil **EducaKids** (`programando-o-futuro-final`) para autenticação de usuários, gerenciamento de sessões e administração da conta.\n\n### Formato padrão de respostas\nTodas as respostas da API seguem o contrato padronizado pelos DTOs (`SuccessResponseDto` e `ErrorResponseDto`), omitindo campos nulos:\n- **Sucesso (`2xx`)**: `{ \"status_code\": number, \"message\": string, \"data\"?: object | array }`\n- **Erro (`4xx` / `5xx`)**: `{ \"status_code\": number, \"message\": string, \"errors\"?: object }`\n\n### Autenticação baseada em cookies HttpOnly\nA autenticação utiliza dois cookies `HttpOnly` definidos automaticamente no login (`POST /auth/login`):\n- `access_token`: JWT assinado com `HS256` contendo `session_id`, `user_id`, `name` e `email` (expiração padrão de `900` segundos).\n- `refresh_token`: token opaco persistido na tabela `sessions` (expiração padrão de `2592000` segundos / 30 dias), usado para renovação automática com rotação quando o `access_token` expira ou é invalidado.\n\n### Como testar rotas protegidas no Swagger UI\n1. Execute `POST /auth/register` (caso ainda não tenha conta) e depois `POST /auth/login` diretamente por esta interface.\n2. O navegador armazenará os cookies `access_token` e `refresh_token` automaticamente e os enviará nas próximas requisições (`credentials: \"include\"`).\n3. Em seguida, teste normalmente qualquer endpoint da tag **Minha Conta** ou `POST /auth/logout`."
+  },
+  "servers": [
+    {
+      "url": "/api",
+      "description": "Servidor atual (prefixo /api)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Autenticação",
+      "description": "Cadastro, login, logout e verificação do status de autenticação."
+    },
+    {
+      "name": "Minha Conta",
+      "description": "Consulta, atualização de dados cadastrais e exclusão da conta do usuário autenticado."
+    }
+  ],
+  "paths": {
+    "/auth/register": {
+      "post": {
+        "tags": ["Autenticação"],
+        "summary": "Cadastrar novo usuário",
+        "description": "Cria uma nova conta de usuário validando nome, e-mail e política de senha.",
+        "operationId": "register",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Usuário criado com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "status_code": 201,
+                  "message": "Usuário criado com sucesso."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "409": {
+            "$ref": "#/components/responses/EmailConflictError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": ["Autenticação"],
+        "summary": "Autenticar usuário (login)",
+        "description": "Valida as credenciais do usuário, cria uma nova sessão no banco de dados e define os cookies `HttpOnly` `access_token` e `refresh_token` na resposta.",
+        "operationId": "login",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login realizado com sucesso. Define os cookies `access_token` e `refresh_token`.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Cookies HttpOnly `access_token` (JWT) e `refresh_token` (token de sessão).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "status_code": 200,
+                  "message": "Login realizado com sucesso."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "description": "Credenciais inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "status_code": 401,
+                  "message": "E-mail ou senha incorretos."
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": ["Autenticação"],
+        "summary": "Encerrar sessão (logout)",
+        "description": "Remove a sessão atual do banco de dados e limpa os cookies `access_token` e `refresh_token` no cliente.",
+        "operationId": "logout",
+        "security": [
+          { "accessTokenCookie": [] },
+          { "refreshTokenCookie": [] }
+        ],
+        "responses": {
+          "200": {
+            "description": "Logout realizado com sucesso. Os cookies de sessão são removidos.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Remoção dos cookies `access_token` e `refresh_token`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "status_code": 200,
+                  "message": "Logout realizado com sucesso."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/auth/status": {
+      "get": {
+        "tags": ["Autenticação"],
+        "summary": "Verificar status de autenticação",
+        "description": "Verifica se os cookies de sessão atuais correspondem a uma sessão válida (realizando renovação pelo `refresh_token` se necessário) e retorna `authenticated` como booleano.",
+        "operationId": "getAuthStatus",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Status de autenticação verificado com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatusResponse"
+                },
+                "example": {
+                  "status_code": 200,
+                  "message": "Status de autenticação verificado com sucesso.",
+                  "data": {
+                    "authenticated": true
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/my-account": {
+      "get": {
+        "tags": ["Minha Conta"],
+        "summary": "Obter dados do usuário autenticado",
+        "description": "Retorna o nome e o e-mail do usuário autenticado (o campo `id` é omitido da resposta).",
+        "operationId": "getCurrentUser",
+        "security": [
+          { "accessTokenCookie": [] },
+          { "refreshTokenCookie": [] }
+        ],
+        "responses": {
+          "200": {
+            "description": "Usuário atual obtido com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileResponse"
+                },
+                "example": {
+                  "status_code": 200,
+                  "message": "Usuário atual obtido com sucesso.",
+                  "data": {
+                    "name": "Maria Silva",
+                    "email": "maria@exemplo.com"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Minha Conta"],
+        "summary": "Excluir conta do usuário autenticado",
+        "description": "Exige a confirmação da senha atual, exclui a conta (e suas sessões associadas em cascata) e limpa os cookies de sessão.",
+        "operationId": "deleteUserAccount",
+        "security": [
+          { "accessTokenCookie": [] },
+          { "refreshTokenCookie": [] }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteUserAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Conta de usuário deletada com sucesso. Os cookies de sessão são removidos.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Remoção dos cookies `access_token` e `refresh_token`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "status_code": 200,
+                  "message": "Conta de usuário deletada com sucesso."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "description": "Sessão inválida/ausente ou senha de confirmação incorreta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Sessão ausente ou inválida",
+                    "value": {
+                      "status_code": 401,
+                      "message": "Não autorizado."
+                    }
+                  },
+                  "invalid_password": {
+                    "summary": "Senha incorreta",
+                    "value": {
+                      "status_code": 401,
+                      "message": "E-mail ou senha incorretos."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/my-account/name": {
+      "put": {
+        "tags": ["Minha Conta"],
+        "summary": "Atualizar nome do usuário",
+        "description": "Atualiza o nome do usuário autenticado. O cookie `access_token` é removido na resposta pelo middleware `api_after_request` para forçar sua regeneração com os novos dados via `refresh_token` na próxima requisição.",
+        "operationId": "updateUserName",
+        "security": [
+          { "accessTokenCookie": [] },
+          { "refreshTokenCookie": [] }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserNameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Nome do usuário atualizado com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "status_code": 200,
+                  "message": "Nome do usuário atualizado com sucesso."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/my-account/email": {
+      "put": {
+        "tags": ["Minha Conta"],
+        "summary": "Atualizar e-mail do usuário",
+        "description": "Atualiza o e-mail do usuário autenticado, validando unicidade. O cookie `access_token` é removido na resposta pelo middleware `api_after_request` para forçar sua regeneração com o novo e-mail na próxima requisição.",
+        "operationId": "updateUserEmail",
+        "security": [
+          { "accessTokenCookie": [] },
+          { "refreshTokenCookie": [] }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserEmailRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Email do usuário atualizado com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "status_code": 200,
+                  "message": "Email do usuário atualizado com sucesso."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "409": {
+            "$ref": "#/components/responses/EmailConflictError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/my-account/password": {
+      "put": {
+        "tags": ["Minha Conta"],
+        "summary": "Atualizar senha do usuário",
+        "description": "Valida a senha atual e define uma nova senha para o usuário autenticado. O cookie `access_token` é removido na resposta pelo middleware `api_after_request` para forçar sua regeneração na próxima requisição.",
+        "operationId": "updateUserPassword",
+        "security": [
+          { "accessTokenCookie": [] },
+          { "refreshTokenCookie": [] }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Senha do usuário atualizada com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "status_code": 200,
+                  "message": "Senha do usuário atualizada com sucesso."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "description": "Sessão inválida/ausente ou senha atual incorreta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Sessão ausente ou inválida",
+                    "value": {
+                      "status_code": 401,
+                      "message": "Não autorizado."
+                    }
+                  },
+                  "invalid_password": {
+                    "summary": "Senha atual incorreta",
+                    "value": {
+                      "status_code": 401,
+                      "message": "E-mail ou senha incorretos."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "accessTokenCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "access_token",
+        "description": "Cookie HttpOnly contendo o JWT assinado com HS256 (expiração padrão de 900s)."
+      },
+      "refreshTokenCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "refresh_token",
+        "description": "Cookie HttpOnly contendo o token opaco de sessão (expiração padrão de 2592000s / 30 dias), usado para renovar automaticamente o access_token."
+      }
+    },
+    "schemas": {
+      "RegisterRequest": {
+        "type": "object",
+        "required": ["name", "email", "password"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^(?=.*\\S).+$",
+            "description": "Nome do usuário (1 a 64 caracteres, não pode conter apenas espaços em branco).",
+            "example": "Maria Silva"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "E-mail válido do usuário.",
+            "example": "maria@exemplo.com"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "Senha de 8 a 128 caracteres contendo pelo menos 1 letra maiúscula, 1 minúscula, 1 dígito e 1 caractere especial (@$!%*?&#^~.,:;+=_-()[]{}<>|\\/'\"`).",
+            "example": "Senha@123"
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "E-mail cadastrado.",
+            "example": "maria@exemplo.com"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 1,
+            "description": "Senha da conta.",
+            "example": "Senha@123"
+          }
+        }
+      },
+      "UpdateUserNameRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^(?=.*\\S).+$",
+            "description": "Novo nome do usuário (1 a 64 caracteres, não pode conter apenas espaços).",
+            "example": "Maria Oliveira"
+          }
+        }
+      },
+      "UpdateUserEmailRequest": {
+        "type": "object",
+        "required": ["email"],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Novo e-mail válido para a conta.",
+            "example": "maria.oliveira@exemplo.com"
+          }
+        }
+      },
+      "UpdateUserPasswordRequest": {
+        "type": "object",
+        "required": ["current_password", "new_password"],
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "format": "password",
+            "description": "Senha atual do usuário.",
+            "example": "Senha@123"
+          },
+          "new_password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 8,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z\\d@$!%*?&]{8,128}$",
+            "description": "Nova senha de 8 a 128 caracteres contendo letras, números e ao menos 1 caractere especial permitido (@, $, !, %, *, ?, &), com pelo menos 1 maiúscula, 1 minúscula e 1 dígito.",
+            "example": "NovaSenha@456"
+          }
+        }
+      },
+      "DeleteUserAccountRequest": {
+        "type": "object",
+        "required": ["password"],
+        "properties": {
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "Senha atual do usuário para confirmar a exclusão da conta.",
+            "example": "Senha@123"
+          }
+        }
+      },
+      "SuccessResponse": {
+        "type": "object",
+        "required": ["status_code", "message"],
+        "properties": {
+          "status_code": {
+            "type": "integer",
+            "description": "Código HTTP de sucesso (2xx).",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "description": "Mensagem descritiva do resultado.",
+            "example": "Operação realizada com sucesso."
+          }
+        }
+      },
+      "AuthStatusData": {
+        "type": "object",
+        "required": ["authenticated"],
+        "properties": {
+          "authenticated": {
+            "type": "boolean",
+            "description": "Indica se o cliente possui sessão autenticada válida.",
+            "example": true
+          }
+        }
+      },
+      "AuthStatusResponse": {
+        "type": "object",
+        "required": ["status_code", "message", "data"],
+        "properties": {
+          "status_code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "Status de autenticação verificado com sucesso."
+          },
+          "data": {
+            "$ref": "#/components/schemas/AuthStatusData"
+          }
+        }
+      },
+      "UserProfile": {
+        "type": "object",
+        "required": ["name", "email"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome do usuário.",
+            "example": "Maria Silva"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "E-mail do usuário.",
+            "example": "maria@exemplo.com"
+          }
+        }
+      },
+      "UserProfileResponse": {
+        "type": "object",
+        "required": ["status_code", "message", "data"],
+        "properties": {
+          "status_code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "Usuário atual obtido com sucesso."
+          },
+          "data": {
+            "$ref": "#/components/schemas/UserProfile"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["status_code", "message"],
+        "properties": {
+          "status_code": {
+            "type": "integer",
+            "description": "Código HTTP de erro (4xx ou 5xx).",
+            "example": 401
+          },
+          "message": {
+            "type": "string",
+            "description": "Mensagem descrevendo o erro ocorrido.",
+            "example": "Não autorizado."
+          }
+        }
+      },
+      "ValidationErrorResponse": {
+        "type": "object",
+        "required": ["status_code", "message", "errors"],
+        "properties": {
+          "status_code": {
+            "type": "integer",
+            "example": 400
+          },
+          "message": {
+            "type": "string",
+            "example": "Erro de validação."
+          },
+          "errors": {
+            "type": "object",
+            "description": "Mapa de campo para lista de mensagens de validação retornadas pelo Marshmallow.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "example": {
+              "email": ["Email inválido."],
+              "password": ["Senha deve ter entre 8 e 128 caracteres."]
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "ValidationError": {
+        "description": "Erro de validação nos dados enviados (Marshmallow).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationErrorResponse"
+            }
+          }
+        }
+      },
+      "UnauthorizedError": {
+        "description": "Usuário não autenticado ou sessão expirada/inválida. Os cookies de sessão são removidos.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "status_code": 401,
+              "message": "Não autorizado."
+            }
+          }
+        }
+      },
+      "EmailConflictError": {
+        "description": "O e-mail informado já está em uso por outra conta.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "status_code": 409,
+              "message": "E-mail já está em uso."
+            }
+          }
+        }
+      },
+      "InternalServerError": {
+        "description": "Erro interno no servidor.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "status_code": 500,
+              "message": "Ocorreu um erro interno no servidor."
+            }
+          }
+        }
+      }
+    }
+  }
+}
